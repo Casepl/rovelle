@@ -3,6 +3,7 @@ package controlplane
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 )
@@ -38,7 +39,7 @@ func ReplayJournal(path string) (Environment, error) {
 
 	decoder := json.NewDecoder(file)
 	seenEvent := false
-
+	var prevEvent RevisionPromoted
 	for {
 		var event RevisionPromoted
 		decoderError := decoder.Decode(&event)
@@ -58,8 +59,13 @@ func ReplayJournal(path string) (Environment, error) {
 		if !seenEvent {
 			environment.Application = event.Application
 			environment.Name = event.Environment
+			prevEvent.Application = event.Application
+			prevEvent.Environment = event.Environment
 			seenEvent = true
+		} else if event.Application != prevEvent.Application || event.Environment != prevEvent.Environment {
+			return environment, fmt.Errorf("journal event belongs to %s/%s; expected %s/%s", event.Application, event.Environment, prevEvent.Application, prevEvent.Environment)
 		}
+		prevEvent = event
 
 		setDesiredRevisionError := environment.SetDesiredRevision(event.Revision)
 

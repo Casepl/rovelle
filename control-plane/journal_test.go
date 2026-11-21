@@ -149,3 +149,41 @@ func TestReplayJournalRejectsMalformedJSON(t *testing.T) {
 		})
 	}
 }
+
+func TestReplayJournalRejectsMixedEnvironment(t *testing.T) {
+	tests := []struct {
+		name   string
+		events []RevisionPromoted
+	}{
+		{
+			name: "write  events with diferent environments",
+			events: []RevisionPromoted{
+				NewRevisionPromoted("shop", "production", "revision-a"),
+				NewRevisionPromoted("shop", "staging", "revision-b"),
+			},
+		},
+		{
+			name: "write  events with diferent environments",
+			events: []RevisionPromoted{
+				NewRevisionPromoted("shop", "production", "revision-a"),
+				NewRevisionPromoted("billing", "production", "revision-b"),
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "journal.jsonl")
+			for _, event := range test.events {
+				if err := AppendRevisionPromoted(path, event); err != nil {
+					t.Fatalf("append event: %v", err)
+				}
+			}
+			_, replayError := ReplayJournal(path)
+			if replayError == nil {
+				t.Fatalf("replay journal: %v", replayError)
+			}
+		})
+
+	}
+}

@@ -187,3 +187,67 @@ func TestReplayJournalRejectsMixedEnvironment(t *testing.T) {
 
 	}
 }
+
+func TestPromoteRevision(t *testing.T) {
+
+	t.Run("Call PromotedRevision", func(t *testing.T) {
+		env := Environment{
+			Application:     "shop",
+			Name:            "production",
+			DesiredRevision: "revision-a",
+		}
+
+		journalPath := filepath.Join(t.TempDir(), "journal.jsonl")
+		updated, err := env.PromoteRevision(journalPath, "revision-b")
+
+		if err != nil {
+			t.Fatalf("append event: %v", err)
+		}
+
+		if updated.DesiredRevision != "revision-b" {
+			t.Fatalf(
+				"desired revision = %q, want %q",
+				updated.DesiredRevision,
+				"revision-b",
+			)
+		}
+
+		event, replayError := ReplayJournal(journalPath)
+		if replayError != nil {
+			t.Fatalf("replay journal: %v", replayError)
+		}
+
+		if event.Application != "shop" {
+			t.Fatalf(
+				"application = %q, want %q",
+				event.Application,
+				"shop",
+			)
+		}
+		if event.Name != "production" {
+			t.Fatalf(
+				"enviroment = %q, want %q",
+				event.Name,
+				"production",
+			)
+		}
+
+		if event.DesiredRevision != "revision-b" {
+			t.Fatalf(
+				"desired revision = %q, want %q",
+				event.DesiredRevision,
+				"revision-b",
+			)
+		}
+
+		if env.DesiredRevision != "revision-a" {
+			t.Fatalf(
+				"source enviroment desired revision = %q, want %q",
+				env.DesiredRevision,
+				"revision-a",
+			)
+		}
+
+	})
+
+}

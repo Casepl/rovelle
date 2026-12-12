@@ -16,4 +16,10 @@ rovelle_status_t rovelle_manifest_restore(
     const char *destination_path
 );
 
+rovelle_status_t rovelle_manifest_verify(
+    const char *store_path,
+    const char revision[ROVELLE_SHA256_HEX_SIZE],
+    const char *destination_path
+);
+
 #endif

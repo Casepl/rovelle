@@ -76,20 +76,21 @@ func main() {
 	proxyB := httputil.NewSingleHostReverseProxy(targetB)
 
 	var active atomic.Pointer[httputil.ReverseProxy]
+	var initial *httputil.ReverseProxy
 
 	switch env.DesiredRevision {
 	case revisionA:
-		active.Store(proxy)
+		initial = proxy
 	case revisionB:
-		active.Store(proxyB)
+		initial = proxyB
 	default:
 		log.Fatalf("unknown revision in journal: %s", env.DesiredRevision)
 	}
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		active.Load().ServeHTTP(w, r)
-	})
+	initialReady := readyA
+	if initial == proxyB {
+		initialReady = readyB
+	}
+	mux := newGatewayHandler(initial, initialReady, active.Load, active.CompareAndSwap)
 
 	var activationMu sync.Mutex
 	mux.HandleFunc("POST /activate/{version}", func(w http.ResponseWriter, r *http.Request) {
@@ -131,6 +132,29 @@ func main() {
 	})
 	log.Fatal(http.ListenAndServe(*listen, mux))
 
+}
+
+func newGatewayHandler(initial *httputil.ReverseProxy, initialReady string, load func() *httputil.ReverseProxy, compareAndSwap func(*httputil.ReverseProxy, *httputil.ReverseProxy) bool) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		selected := load()
+		if selected == nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			err := controlplane.CheckHTTPReady(ctx, initialReady)
+			cancel()
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusServiceUnavailable)
+				return
+			}
+			if !compareAndSwap(nil, initial) {
+				selected = load()
+			} else {
+				selected = initial
+			}
+		}
+		selected.ServeHTTP(w, r)
+	})
+	return mux
 }
 
 func validateListen(address string) error {

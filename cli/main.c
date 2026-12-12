@@ -14,7 +14,8 @@ typedef enum {
     COMMAND_BLOB_PUT,
     COMMAND_BLOB_GET,
     COMMAND_MANIFEST_PUBLISH,
-    COMMAND_MANIFEST_RESTORE
+    COMMAND_MANIFEST_RESTORE,
+    COMMAND_MANIFEST_VERIFY
 } command_id_t;
 
 typedef struct {
@@ -40,7 +41,9 @@ static const command_t commands[] = {
     {COMMAND_MANIFEST_PUBLISH, 5, "manifest publish", "manifest", "publish",
      "manifest publish <store> <manifest-file>", "Publish manifest"},
     {COMMAND_MANIFEST_RESTORE, 6, "manifest restore", "manifest", "restore",
-     "manifest restore <store> <revision> <destination>", "Restore a release by revision"}
+     "manifest restore <store> <revision> <destination>", "Restore a release by revision"},
+    {COMMAND_MANIFEST_VERIFY, 6, "manifest verify", "manifest", "verify",
+     "manifest verify <store> <revision> <destination>", "Verify a prepared release"}
 };
 
 static const size_t command_count = sizeof(commands) / sizeof(commands[0]);
@@ -262,6 +265,15 @@ int main(int argc, char **argv)
                 return 1;
         }
 
+        return 0;
+    }
+
+    if (command->id == COMMAND_MANIFEST_VERIFY) {
+        rovelle_status_t status = rovelle_manifest_verify(argv[3], argv[4], argv[5]);
+        if (status != ROVELLE_OK) {
+            fprintf(stderr, "manifest verify failed: %s\n", rovelle_status_name(status));
+            return 1;
+        }
         return 0;
     }
 

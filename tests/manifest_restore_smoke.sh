@@ -43,6 +43,26 @@ mv "$source" "$expected"
 cmp "$expected/app.js" "$restored/server/index.js"
 cmp "$expected/style.css" "$restored/public/style.css"
 
+"$rovelle" manifest verify "$store" "$revision" "$restored"
+missing_dir=$test_directory/missing
+mkdir -p "$missing_dir/server" "$missing_dir/public"
+cp "$expected/app.js" "$missing_dir/server/index.js"
+if "$rovelle" manifest verify "$store" "$revision" "$missing_dir" 2>"$test_directory/missing.err"; then
+    echo "verify accepted a missing file" >&2; exit 1
+fi
+printf 'modified bytes\n' >"$missing_dir/public/style.css"
+cp "$expected/app.js" "$missing_dir/server/index.js"
+if "$rovelle" manifest verify "$store" "$revision" "$missing_dir" 2>"$test_directory/modified.err"; then
+    echo "verify accepted modified bytes" >&2; exit 1
+fi
+symlink_dir=$test_directory/symlink
+mkdir -p "$symlink_dir/public"
+ln -s "$expected" "$symlink_dir/server"
+cp "$expected/style.css" "$symlink_dir/public/style.css"
+if "$rovelle" manifest verify "$store" "$revision" "$symlink_dir" 2>"$test_directory/symlink.err"; then
+    echo "verify followed an intermediate symlink" >&2; exit 1
+fi
+
 unsafe_manifest=$test_directory/unsafe.rvl
 unsafe_destination=$test_directory/unsafe-restored
 unsafe_error=$test_directory/unsafe.err

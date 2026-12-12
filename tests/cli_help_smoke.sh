@@ -54,6 +54,7 @@ blob put
 blob get
 manifest publish
 manifest restore
+manifest verify
 EOF
 
 dispatchable_commands=$test_directory/dispatchable-commands.txt

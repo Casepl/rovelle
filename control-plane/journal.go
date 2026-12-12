@@ -39,6 +39,7 @@ func ReplayJournal(path string) (Environment, error) {
 
 	decoder := json.NewDecoder(file)
 	seenEvent := false
+	eventNumber := 0
 	var prevEvent RevisionPromoted
 	for {
 		var event RevisionPromoted
@@ -54,6 +55,10 @@ func ReplayJournal(path string) (Environment, error) {
 
 		if decoderError != nil {
 			return environment, decoderError
+		}
+		eventNumber++
+		if event.Type != RevisionPromotedType {
+			return environment, fmt.Errorf("journal event %d has unsupported type %q", eventNumber, event.Type)
 		}
 
 		if !seenEvent {

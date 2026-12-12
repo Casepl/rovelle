@@ -4,6 +4,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <limits.h>
 
 #include "rovelle/blob.h"
 #include "rovelle/hash.h"
@@ -439,5 +440,65 @@ cleanup:
         }
     }
 
+    return status;
+}
+
+rovelle_status_t rovelle_manifest_verify(
+    const char *store_path,
+    const char revision[ROVELLE_SHA256_HEX_SIZE],
+    const char *destination_path
+)
+{
+    FILE *manifest = NULL;
+    char temporary_path[ROVELLE_MANIFEST_PATH_MAX];
+    char line[ROVELLE_MANIFEST_LINE_SIZE];
+    int temp_exists = 0;
+    if (store_path == NULL || revision == NULL || destination_path == NULL ||
+        rovelle_hash_is_valid(revision) == 0) return ROVELLE_INVALID_ARGUMENT;
+    struct stat root;
+    if (lstat(destination_path, &root) != 0) return errno == ENOENT ? ROVELLE_NOT_FOUND : ROVELLE_IO_ERROR;
+    if (!S_ISDIR(root.st_mode)) return ROVELLE_CONFLICT;
+    int n = snprintf(temporary_path, sizeof(temporary_path), "%s.verify-XXXXXX", destination_path);
+    if (n < 0 || (size_t)n >= sizeof(temporary_path)) return ROVELLE_IO_ERROR;
+    int fd = mkstemp(temporary_path);
+    if (fd < 0) return ROVELLE_IO_ERROR;
+    temp_exists = 1;
+    if (close(fd) != 0) { unlink(temporary_path); return ROVELLE_IO_ERROR; }
+    rovelle_status_t status = rovelle_blob_get(store_path, revision, temporary_path);
+    if (status != ROVELLE_OK) goto verify_cleanup;
+    manifest = fopen(temporary_path, "rb");
+    if (manifest == NULL) { status = ROVELLE_IO_ERROR; goto verify_cleanup; }
+    status = validate_manifest_header(manifest);
+    if (status != ROVELLE_OK) goto verify_cleanup;
+    size_t count = 0;
+    while (fgets(line, sizeof(line), manifest)) {
+        manifest_entry_t entry;
+        status = parse_manifest_line(line, &entry);
+        if (status != ROVELLE_OK || !logical_path_is_safe(entry.logical_path)) { status = ROVELLE_INVALID_ARGUMENT; goto verify_cleanup; }
+        char path[ROVELLE_MANIFEST_PATH_MAX + 1];
+        n = snprintf(path, sizeof(path), "%s/%s", destination_path, entry.logical_path);
+        if (n < 0 || (size_t)n >= sizeof(path)) { status = ROVELLE_IO_ERROR; goto verify_cleanup; }
+        for (char *p = path + strlen(destination_path) + 1; *p; ++p) {
+            if (*p == '/') {
+                *p = '\0';
+                struct stat info;
+                if (lstat(path, &info) != 0 || !S_ISDIR(info.st_mode)) { status = ROVELLE_CONFLICT; goto verify_cleanup; }
+                *p = '/';
+            }
+        }
+        struct stat info;
+        char actual[ROVELLE_SHA256_HEX_SIZE];
+        if (lstat(path, &info) != 0) { status = errno == ENOENT ? ROVELLE_NOT_FOUND : ROVELLE_IO_ERROR; goto verify_cleanup; }
+        if (!S_ISREG(info.st_mode)) { status = ROVELLE_CONFLICT; goto verify_cleanup; }
+        status = rovelle_hash_file(path, actual);
+        if (status != ROVELLE_OK) goto verify_cleanup;
+        if (strcmp(actual, entry.hash) != 0) { status = ROVELLE_CORRUPT; goto verify_cleanup; }
+        ++count;
+    }
+    if (ferror(manifest)) status = ROVELLE_IO_ERROR;
+    else if (count == 0) status = ROVELLE_INVALID_ARGUMENT;
+verify_cleanup:
+    if (manifest != NULL && fclose(manifest) != 0 && status == ROVELLE_OK) status = ROVELLE_IO_ERROR;
+    if (temp_exists && unlink(temporary_path) != 0 && status == ROVELLE_OK) status = ROVELLE_IO_ERROR;
     return status;
 }

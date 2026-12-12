@@ -25,6 +25,8 @@ The automated `cli_help_smoke` test checks these invocations:
 /tmp/rovelle-baseline-build/rovelle blob put --help
 /tmp/rovelle-baseline-build/rovelle blob get --help
 /tmp/rovelle-baseline-build/rovelle manifest publish --help
+/tmp/rovelle-baseline-build/rovelle manifest restore --help
+/tmp/rovelle-baseline-build/rovelle manifest verify --help
 ```
 
 Each invocation must exit with status 0 and print a case-insensitive `Usage:`

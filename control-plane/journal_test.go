@@ -1,8 +1,10 @@
 package controlplane
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -145,6 +147,23 @@ func TestReplayJournalRejectsMalformedJSON(t *testing.T) {
 
 			if err == nil {
 				t.Fatal("replay malformed journal: expected error")
+			}
+		})
+	}
+}
+
+func TestReplayJournalRejectsUnsupportedTypeWithEventNumber(t *testing.T) {
+	for _, typ := range []string{"", "future_event"} {
+		t.Run(typ, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "journal.jsonl")
+			contents := "{\"type\":\"revision_promoted\",\"application\":\"shop\",\"environment\":\"production\",\"revision\":\"a\"}\n" +
+				"{\"type\":" + fmt.Sprintf("%q", typ) + ",\"application\":\"shop\",\"environment\":\"production\",\"revision\":\"b\"}\n"
+			if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := ReplayJournal(path)
+			if err == nil || !strings.Contains(err.Error(), "event 2") {
+				t.Fatalf("error = %v, want event 2 type error", err)
 			}
 		})
 	}

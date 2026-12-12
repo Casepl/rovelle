@@ -1,16 +1,26 @@
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
 
+fn watch_mode(args: &[OsString]) -> Option<bool> {
+    match args {
+        [_, _, _, _] => Some(false),
+        [_, _, _, _, flag] if flag == "--watch" => Some(true),
+        _ => None,
+    }
+}
+
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
 
-    if args.len() != 4 {
-        eprintln!("usage: rovelle-agent <rovelle-bin> <store> <revision> <revisions_dir>");
+    let Some(watch) = watch_mode(&args) else {
+        eprintln!(
+            "usage: rovelle-agent <rovelle-bin> <store> <revision> <revisions_dir> [--watch]"
+        );
         std::process::exit(2);
-    }
+    };
 
     let rovelle_bin = Path::new(&args[0]);
     let store = Path::new(&args[1]);
@@ -33,6 +43,10 @@ fn main() {
 
     let revisions_dir = Path::new(&args[3]);
 
+    if watch {
+        watch_revision(rovelle_bin, store, revision, revisions_dir);
+    }
+
     let result = reconcile_once(rovelle_bin, store, revision, revisions_dir);
 
     match result {
@@ -42,6 +56,17 @@ fn main() {
             eprintln!("{error}");
             std::process::exit(1);
         }
+    }
+}
+
+fn watch_revision(rovelle_bin: &Path, store: &Path, revision: &str, revisions_dir: &Path) -> ! {
+    loop {
+        match reconcile_once(rovelle_bin, store, revision, revisions_dir) {
+            Ok(PrepareOutcome::Prepared) => println!("prepared {revision}"),
+            Ok(PrepareOutcome::AlreadyPrepared) => {}
+            Err(error) => eprintln!("{error}"),
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
     }
 }
 

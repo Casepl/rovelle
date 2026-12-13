@@ -31,12 +31,7 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let correct_length = revision.len() == 64;
-    let hex_chars = revision
-        .bytes()
-        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
-
-    if !correct_length || !hex_chars {
+    if !rovelle_agent::valid_revision(revision) {
         eprintln!("ID ревизии должен содержать 64 символа: цифры 0–9 и буквы a–f");
         std::process::exit(2);
     }

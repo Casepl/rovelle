@@ -64,7 +64,12 @@ fn validate_dependencies(graph: &BTreeMap<String, BTreeSet<String>>) -> Result<(
 fn dependency_graph(records: &[Action]) -> BTreeMap<String, BTreeSet<String>> {
     records
         .iter()
-        .map(|record| (record.id.clone(), record.dependencies.iter().cloned().collect()))
+        .map(|record| {
+            (
+                record.id.clone(),
+                record.dependencies.iter().cloned().collect(),
+            )
+        })
         .collect()
 }
 
@@ -73,16 +78,18 @@ fn dependency_graph(records: &[Action]) -> BTreeMap<String, BTreeSet<String>> {
 /// already emitted (rule 3).
 ///
 /// Fully iterative — no recursion in any phase (rule 5).
-fn topological_order(
-    graph: &BTreeMap<String, BTreeSet<String>>,
-) -> Result<Vec<String>, PlanError> {
-    let mut indegree: BTreeMap<&str, usize> =
-        graph.keys().map(|id| (id.as_str(), 0)).collect();
+fn topological_order(graph: &BTreeMap<String, BTreeSet<String>>) -> Result<Vec<String>, PlanError> {
+    let mut indegree: BTreeMap<&str, usize> = graph.keys().map(|id| (id.as_str(), 0)).collect();
     let mut dependents: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for (id, deps) in graph {
         for dep in deps {
-            *indegree.get_mut(id.as_str()).expect("self-consistent graph") += 1;
-            dependents.entry(dep.as_str()).or_default().push(id.as_str());
+            *indegree
+                .get_mut(id.as_str())
+                .expect("self-consistent graph") += 1;
+            dependents
+                .entry(dep.as_str())
+                .or_default()
+                .push(id.as_str());
         }
     }
 
@@ -106,7 +113,96 @@ fn topological_order(
 
     if order.len() < graph.len() {
         // Leftover nodes are cyclic or downstream of a cycle.
-        todo!("cycle extraction in Task 5");
+        let emitted: BTreeSet<&str> = order.iter().map(String::as_str).collect();
+        // `graph.keys()` is sorted, so `leftover` is sorted too; `blocked`
+        // below inherits that order.
+        let leftover: Vec<&str> = graph
+            .keys()
+            .map(String::as_str)
+            .filter(|id| !emitted.contains(id))
+            .collect();
+        let (cycle, blocked) = extract_cycle(graph, &leftover);
+        return Err(PlanError::Cycle { cycle, blocked });
     }
     Ok(order)
+}
+
+/// Extracts the first back-edge cycle reachable from the smallest leftover id
+/// (rule 4).
+///
+/// Iterative DFS with an explicit stack and WHITE/GRAY/BLACK coloring;
+/// neighbors are visited in sorted order, so the reported cycle never depends
+/// on input order (rule 5: no recursion anywhere).
+///
+/// The cycle is the ordered GRAY path from the back-edge target to the current
+/// node with the target repeated at the end. `blocked` is the sorted leftover
+/// minus the cycle members — disjoint from the cycle by construction.
+fn extract_cycle(
+    graph: &BTreeMap<String, BTreeSet<String>>,
+    leftover: &[&str],
+) -> (Vec<String>, Vec<String>) {
+    const WHITE: u8 = 0;
+    const GRAY: u8 = 1;
+    const BLACK: u8 = 2;
+
+    let mut color: BTreeMap<&str, u8> = graph.keys().map(|id| (id.as_str(), WHITE)).collect();
+    let mut path: Vec<&str> = Vec::new();
+    let mut stack: Vec<(&str, std::vec::IntoIter<&str>)> = Vec::new();
+
+    let sorted_deps = |node: &str| -> std::vec::IntoIter<&str> {
+        graph[node]
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<&str>>()
+            .into_iter()
+    };
+
+    let start = leftover[0];
+    color.insert(start, GRAY);
+    path.push(start);
+    stack.push((start, sorted_deps(start)));
+
+    while let Some((node, mut neighbors)) = stack.pop() {
+        match neighbors.next() {
+            Some(neighbor) => {
+                stack.push((node, neighbors));
+                match color[neighbor] {
+                    GRAY => {
+                        // Back edge: the GRAY path from the target to the
+                        // current node plus the target is the cycle.
+                        let position = path
+                            .iter()
+                            .position(|&id| id == neighbor)
+                            .expect("a GRAY node is always on the current path");
+                        let cycle_members: BTreeSet<&str> =
+                            path[position..].iter().copied().collect();
+                        let mut cycle: Vec<String> = path[position..]
+                            .iter()
+                            .map(|id| (*id).to_string())
+                            .collect();
+                        cycle.push(neighbor.to_string());
+                        let blocked: Vec<String> = leftover
+                            .iter()
+                            .copied()
+                            .filter(|id| !cycle_members.contains(id))
+                            .map(|id| id.to_string())
+                            .collect();
+                        return (cycle, blocked);
+                    }
+                    WHITE => {
+                        color.insert(neighbor, GRAY);
+                        path.push(neighbor);
+                        stack.push((neighbor, sorted_deps(neighbor)));
+                    }
+                    _ => {} // BLACK: fully explored, nothing to revisit.
+                }
+            }
+            None => {
+                color.insert(node, BLACK);
+                path.pop();
+            }
+        }
+    }
+
+    unreachable!("a non-empty leftover always contains a cycle reachable from its smallest id");
 }

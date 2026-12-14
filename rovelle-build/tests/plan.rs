@@ -83,7 +83,10 @@ fn duplicate_action_id_yields_duplicate_action_error() {
         unreachable!("matches! above pinned the variant");
     };
     assert_eq!(id, "alpha", "the smallest duplicated id must be reported");
-    assert!(error.to_string().contains("alpha"), "Display must mention the id");
+    assert!(
+        error.to_string().contains("alpha"),
+        "Display must mention the id"
+    );
 }
 
 #[test]
@@ -149,4 +152,86 @@ fn duplicate_dependency_reference_is_counted_once() {
     };
     assert_eq!(action, "b");
     assert_eq!(dependency, "phantom");
+}
+
+#[test]
+fn cycle_yields_cycle_error_without_partial_plan() {
+    let planned = plan(vec![
+        action("a", &["b"]),
+        action("b", &["c"]),
+        action("c", &["a"]),
+        action("e", &["a"]),
+    ]);
+    let Err(PlanError::Cycle { cycle, blocked }) = planned else {
+        panic!("expected Cycle, got {planned:?}");
+    };
+    assert_eq!(
+        cycle,
+        ["a", "b", "c", "a"],
+        "cycle path starts and ends at a"
+    );
+    assert_eq!(blocked, ["e"], "only the downstream action is blocked");
+    for member in &cycle {
+        assert!(
+            !blocked.contains(member),
+            "cycle and blocked must be disjoint"
+        );
+    }
+}
+
+#[test]
+fn self_dependency_yields_single_node_cycle() {
+    let planned = plan(vec![action("a", &["a"])]);
+    let Err(PlanError::Cycle { cycle, blocked }) = planned else {
+        panic!("expected Cycle, got {planned:?}");
+    };
+    assert_eq!(cycle, ["a", "a"], "self-dependency is a one-node cycle");
+    assert!(blocked.is_empty(), "nothing else exists to block");
+}
+
+#[test]
+fn cycle_selection_is_deterministic_across_input_order() {
+    let build_records = || {
+        vec![
+            action("a", &["b"]),
+            action("b", &["a"]),
+            action("c", &["d"]),
+            action("d", &["c"]),
+            action("e", &["c"]),
+        ]
+    };
+    let first = plan(build_records());
+    let second = plan(build_records().into_iter().rev());
+    let Err(PlanError::Cycle { cycle, blocked }) = first else {
+        panic!("expected Cycle, got {first:?}");
+    };
+    assert_eq!(
+        cycle,
+        ["a", "b", "a"],
+        "the cycle at the smallest id is reported"
+    );
+    assert_eq!(blocked, ["c", "d", "e"]);
+    let Err(PlanError::Cycle {
+        cycle: reversed_cycle,
+        blocked: reversed_blocked,
+    }) = second
+    else {
+        panic!("expected Cycle, got {second:?}");
+    };
+    assert_eq!(cycle, reversed_cycle);
+    assert_eq!(blocked, reversed_blocked);
+}
+
+#[test]
+fn plans_disconnected_graph_with_all_components() {
+    // Independent components: the isolated `{b}`, the pair `{a, c}` where
+    // `c` depends on `a`, and the chain `{d -> e}` where `e` depends on `d`.
+    let planned = plan(vec![
+        action("b", &[]),
+        action("c", &["a"]),
+        action("a", &[]),
+        action("e", &["d"]),
+        action("d", &[]),
+    ]);
+    assert_planned_exactly_once(&planned, &["a", "b", "c", "d", "e"]);
 }

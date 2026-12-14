@@ -5,7 +5,39 @@ use crate::error::PlanError;
 
 /// Validates the actions and returns the execution order, or a typed error.
 ///
-/// Deterministic: the result never depends on the order of `actions`.
+/// Determinism: the result never depends on the order of `actions`.
+///
+/// - On success, every id appears exactly once. Among simultaneously
+///   available actions (all dependencies already emitted) the
+///   lexicographically smallest id is scheduled first (byte-wise UTF-8
+///   order, [`String::cmp`]).
+/// - On failure, at most one error is reported, chosen deterministically:
+///   duplicate ids first (smallest duplicated id), then unknown
+///   dependencies (smallest `(action, dependency)` pair), then cycles.
+///   Errors carry no partial plan.
+/// - Repeating a reference to the same dependency is allowed and counted
+///   once; it never changes the result or the reported error.
+///
+/// The algorithm is fully iterative, so graphs of any depth are planned
+/// without growing the call stack.
+///
+/// # Examples
+///
+/// ```
+/// use rovelle_build::{plan, Action, PlanError};
+///
+/// let order = plan(vec![
+///     Action::new("release").with_deps(["bundle", "test"]),
+///     Action::new("bundle").with_deps(["compile"]),
+///     Action::new("test").with_deps(["compile"]),
+///     Action::new("compile"),
+/// ])
+/// .unwrap();
+/// assert_eq!(order, ["compile", "bundle", "test", "release"]);
+///
+/// let cyclic = plan(vec![Action::new("a").with_deps(["a"])]);
+/// assert!(matches!(cyclic, Err(PlanError::Cycle { .. })));
+/// ```
 pub fn plan<I>(actions: I) -> Result<Vec<String>, PlanError>
 where
     I: IntoIterator<Item = Action>,

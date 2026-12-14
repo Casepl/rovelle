@@ -235,3 +235,30 @@ fn plans_disconnected_graph_with_all_components() {
     ]);
     assert_planned_exactly_once(&planned, &["a", "b", "c", "d", "e"]);
 }
+
+#[test]
+fn plans_linear_chain_of_10000_actions() {
+    // A recursive implementation would stack-overflow on this depth, so the
+    // test also pins the fully iterative algorithm (rule 5).
+    const CHAIN_LENGTH: usize = 10_000;
+    let records: Vec<Action> = (0..CHAIN_LENGTH)
+        .map(|index| {
+            let id = format!("n{index:05}");
+            if index == 0 {
+                action(&id, &[])
+            } else {
+                let previous = format!("n{:05}", index - 1);
+                action(&id, &[previous.as_str()])
+            }
+        })
+        .collect();
+
+    let planned = plan(records);
+    let order = planned.as_ref().expect("expected a successful plan");
+    assert_eq!(order.len(), CHAIN_LENGTH);
+    for (index, id) in order.iter().enumerate() {
+        assert_eq!(id, &format!("n{index:05}"), "element-wise order must hold");
+    }
+    assert_eq!(order.first().map(String::as_str), Some("n00000"));
+    assert_eq!(order.last().map(String::as_str), Some("n09999"));
+}

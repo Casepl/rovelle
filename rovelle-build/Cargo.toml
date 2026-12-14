@@ -1,0 +1,7 @@
+[package]
+name = "rovelle-build"
+version = "0.1.0"
+edition = "2021"
+description = "ActionGraph planning library: validates build actions and returns a deterministic execution order"
+
+[dependencies]

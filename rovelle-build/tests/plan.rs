@@ -63,3 +63,90 @@ fn input_order_does_not_affect_plan() {
     assert_eq!(first_order, second_order);
     assert_eq!(second_order, third_order);
 }
+
+#[test]
+fn duplicate_action_id_yields_duplicate_action_error() {
+    let planned = plan(vec![
+        action("beta", &[]),
+        action("alpha", &[]),
+        action("alpha", &[]),
+        action("zulu", &[]),
+    ]);
+    let Err(error) = planned else {
+        panic!("expected DuplicateAction, got a plan");
+    };
+    assert!(
+        matches!(error, PlanError::DuplicateAction { .. }),
+        "expected DuplicateAction, got {error:?}"
+    );
+    let PlanError::DuplicateAction { id } = &error else {
+        unreachable!("matches! above pinned the variant");
+    };
+    assert_eq!(id, "alpha", "the smallest duplicated id must be reported");
+    assert!(error.to_string().contains("alpha"), "Display must mention the id");
+}
+
+#[test]
+fn unknown_dependency_yields_unknown_dependency_error() {
+    let planned = plan(vec![action("bundle", &["compile", "lint"])]);
+    let Err(error) = planned else {
+        panic!("expected UnknownDependency, got a plan");
+    };
+    let PlanError::UnknownDependency { action, dependency } = &error else {
+        panic!("expected UnknownDependency, got {error:?}");
+    };
+    assert_eq!(action, "bundle");
+    assert_eq!(dependency, "compile");
+    let display = error.to_string();
+    assert!(
+        display.contains("bundle") && display.contains("compile"),
+        "Display must mention both fields: {display}"
+    );
+}
+
+#[test]
+fn error_kinds_are_distinct() {
+    // The graph carries both a duplicate id ("alpha") and an unknown
+    // dependency ("gamma" -> "phantom"): duplicate-id validation runs first.
+    let planned = plan(vec![
+        action("alpha", &[]),
+        action("alpha", &[]),
+        action("gamma", &["phantom"]),
+    ]);
+    let Err(PlanError::DuplicateAction { id }) = planned else {
+        panic!("expected DuplicateAction to win, got {planned:?}");
+    };
+    assert_eq!(id, "alpha");
+}
+
+#[test]
+fn validation_errors_are_deterministic_across_input_order() {
+    let build_records = || vec![action("beta", &["phantom"]), action("alpha", &["missing"])];
+    let first = plan(build_records());
+    let second = plan(build_records().into_iter().rev());
+    let first_error = first.unwrap_err();
+    let second_error = second.unwrap_err();
+    assert_eq!(first_error, second_error);
+    let PlanError::UnknownDependency { action, dependency } = first_error else {
+        panic!("expected UnknownDependency, got {first_error:?}");
+    };
+    // The smallest (action, dependency) pair wins regardless of input order.
+    assert_eq!(action, "alpha");
+    assert_eq!(dependency, "missing");
+}
+
+#[test]
+fn duplicate_dependency_reference_is_counted_once() {
+    let planned = plan(vec![action("b", &["a", "a"]), action("a", &[])]);
+    assert_planned_exactly_once(&planned, &["a", "b"]);
+
+    // A repeated reference to one *missing* dependency collapses to a single
+    // candidate pair before the unknown-dependency check (rule 2 before rule
+    // 1's dependency scan), so the reported pair is unambiguous.
+    let planned = plan(vec![action("b", &["phantom", "phantom"])]);
+    let Err(PlanError::UnknownDependency { action, dependency }) = planned else {
+        panic!("expected UnknownDependency, got {planned:?}");
+    };
+    assert_eq!(action, "b");
+    assert_eq!(dependency, "phantom");
+}

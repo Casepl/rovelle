@@ -12,26 +12,51 @@ where
 {
     let records: Vec<Action> = actions.into_iter().collect();
     validate_duplicate_ids(&records)?;
-    let known: BTreeSet<String> = records.iter().map(|record| record.id.clone()).collect();
-    validate_dependencies(&records, &known)?;
     let graph = dependency_graph(&records);
+    validate_dependencies(&graph)?;
     topological_order(&graph)
 }
 
-/// Rejects records that share an identifier.
-///
-/// Detection is filled in Task 3; until then validation cannot fail.
+/// Rejects records that share an identifier, reporting the smallest
+/// duplicated id (byte-wise lexicographic order) so the payload never depends
+/// on input order (rule 1).
 fn validate_duplicate_ids(records: &[Action]) -> Result<(), PlanError> {
-    let _ = records;
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for record in records {
+        *counts.entry(record.id.as_str()).or_default() += 1;
+    }
+    for (id, count) in &counts {
+        if *count > 1 {
+            return Err(PlanError::DuplicateAction {
+                id: (*id).to_string(),
+            });
+        }
+    }
     Ok(())
 }
 
-/// Rejects references to identifiers outside `known`.
+/// Rejects references to identifiers outside the action set, reporting the
+/// smallest `(action, dependency)` pair (rule 1).
 ///
-/// Detection is filled in Task 3; until then validation cannot fail.
-fn validate_dependencies(records: &[Action], known: &BTreeSet<String>) -> Result<(), PlanError> {
-    let _ = (records, known);
-    Ok(())
+/// Runs on the deduplicated dependency map, so repeated references to one
+/// missing dependency collapse to a single candidate pair (rule 2).
+fn validate_dependencies(graph: &BTreeMap<String, BTreeSet<String>>) -> Result<(), PlanError> {
+    let known: BTreeSet<&str> = graph.keys().map(String::as_str).collect();
+    let mut unknown: BTreeSet<(&str, &str)> = BTreeSet::new();
+    for (action, deps) in graph {
+        for dep in deps {
+            if !known.contains(dep.as_str()) {
+                unknown.insert((action.as_str(), dep.as_str()));
+            }
+        }
+    }
+    match unknown.iter().next() {
+        Some(&(action, dependency)) => Err(PlanError::UnknownDependency {
+            action: action.to_string(),
+            dependency: dependency.to_string(),
+        }),
+        None => Ok(()),
+    }
 }
 
 /// Builds the deduplicated dependency map: every id maps to the sorted set of

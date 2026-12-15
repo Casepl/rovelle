@@ -10,3 +10,4 @@
 | [GitSwarm](2026-10-17-gitswarm.md) | `analyzed` | Control Tower, agent work graph, provenance, experiments | Проверить модель Contribution и semantic dependency на небольшой задаче |
 | [Beagle SCM](2026-10-17-beagle.md) | `analyzed` | Repo, parallel worktrees, local agent workflow | Вернуться после CAS v1 и проверить Git-compatible round trip |
 | [Live Linking: обновление JS без перезагрузки](2026-12-16-live-linking.md) | `experiment-planned` | Build kernel, stable symbols, CAS, revision pinning, live activation | Проверить ограниченный JS runtime и delta patch в Node.js и Chromium |
+| [V8 Lab: C++ и внутреннее устройство V8](../V8-LAB-PLAN.md) | `experiment-planned` | Embedding, handles, ESM, JIT, evidence для Live Linking | V0–V2: закрепить toolchain, запустить host, исследовать две версии closure |

@@ -162,6 +162,14 @@ Fallback является явной policy: отказ, навигация/relo
 generation, но не скрытая подмена посреди операции. Существующие решения
 Rovelle остаются в силе, пока не выполнен promotion.
 
+## Учебная лаборатория V8 на C++
+
+Параллельный подготовительный трек: [V8 Lab learning plan](../V8-LAB-PLAN.md).
+Он исследует embedding, scopes, closures, handles, ESM и JIT на закреплённой
+версии V8; V5 проверяет versioned dispatch в native host. Это evidence для
+следующего эксперимента в Node.js и Chromium, а не замена этих платформ или
+существующего C++ supervisor. Базовые решения о generations сохраняются.
+
 ## Эксперимент
 
 - Статус: запланирован, не выполнен.

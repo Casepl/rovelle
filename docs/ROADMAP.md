@@ -14,7 +14,9 @@ Rovelle — экспериментальная платформа инкреме
 
 Первый сезон посвящён deploy-платформе. Инкрементальная сборка, независимые
 Next.js zones, компонентный runtime и визуальные тесты развиваются следующими
-сезонами.
+сезонами. Параллельно допускается ограниченный учебно-исследовательский трек
+V8 Lab на C++: от embedding до проверяемой гипотезы Live Linking. Он не
+заменяет критический путь deploy-платформы.
 
 ## Дальняя цель
 
@@ -80,6 +82,8 @@ desired state и событий. Автономность развивается
 | `rovelle-supervisor` | C++ | SSR-процессы, IPC, таймауты и drain |
 | `rovelle-sdk` | TypeScript | framework adapters, SSR и browser runtime |
 | `rovelle-lab` | Python | локальный кластер и fault injection |
+| `rovelle-v8-lab` (план, research) | C++20 | embedding V8, память, ESM, JIT и эксперименты live linking |
+| `rovelle-linker` (кандидат, research) | Rust | специализированный JS adapter, стабильные symbols и patch planning |
 
 Компоненты взаимодействуют через HTTP, SSE и версионированные форматы данных.
 Kafka позднее может стать реализацией интерфейса `EventLog`, но не требуется для
@@ -222,6 +226,37 @@ rollback.
 Результат: воспроизводимая команда `rovelle-lab demo` и измерения времени,
 переданных байтов, ошибок SSR и скорости rollback.
 
+## Параллельный учебно-исследовательский трек: V8 и Live Linking
+
+Цель — изучать C++ и внутреннее устройство V8 на реальной задаче Rovelle:
+можно ли доставить и активировать совместимый JS-модуль без перезапуска
+процесса и страницы, сохраняя состояние и согласованность операций.
+
+Это план исследования, а не утверждённая production-архитектура. Сохраняются
+Q43–Q47, Q90, Q94–Q96: whole-application generation, revision pinning,
+отсутствие самовольного переключения работающей страницы. C++ supervisor
+остаётся компонентом первого продукта и учебной задачей по ОС, IPC и RAII.
+
+| Checkpoint | Учебный результат | Вклад в Rovelle |
+| --- | --- | --- |
+| V0 | Закрепить V8/toolchain на Mac, собрать и запустить d8 | Воспроизводимая лаборатория |
+| V1 | C++ host, Isolate, Context, handles, RAII | Управляемый жизненный цикл runtime |
+| V2 | Scope, closures, heap, GC; две версии функции | Понимание старых ссылок и времени жизни |
+| V3 | ESM linking, module records, live bindings | Собственный resolver и module registry |
+| V4 | Bytecode, object shapes, IC, JIT, deopt | Измеряемая цена стабильных export slots |
+| V5 | Versioned dispatch, revision pinning, rollback | Native proof-of-concept Live Linking |
+| V6 | CAS + Rust JS adapter + Node/Chromium runtime | Проверка end-to-end гипотезы без reload |
+| V7 | Compare Rspack plugin / standalone linker / generations | Evidence для решения об интеграции |
+
+Начинаем с V0–V2; каждый следующий этап открывается после evidence предыдущего.
+Не ведём одновременно несколько незавершённых runtime spikes. Сессии
+исследования не заменяют незавершённый product checkpoint Go control plane;
+полная V8-сборка не становится обязательной зависимостью корневой сборки.
+После первых трёх шагов отдельно решаем, продолжать ли лабораторию.
+
+Подробные задания, источники и критерии: [V8 Lab learning plan](V8-LAB-PLAN.md).
+Гипотеза live patching: [Live Linking](research/2026-12-16-live-linking.md).
+
 ## Следующие сезоны
 
 ### v0.2.0 — инкрементальная сборка
@@ -230,7 +265,9 @@ rollback.
 - ключи кеша с учётом файлов, команды, toolchain и окружения;
 - объяснение `why-rebuilt`;
 - локальный и удалённый кеш;
-- сборка только затронутых модулей.
+- сборка только затронутых модулей;
+- при наличии evidence V5–V6: исследовательский JS linker adapter, независимый
+  от универсального build kernel; сравнение с Rspack и обычным bundle.
 
 ### v0.3.0 — framework platform
 
@@ -245,7 +282,10 @@ rollback.
 - отдельные server и browser entry;
 - SSR-композиция;
 - изолированная гидратация;
-- fallback и circuit breaker на уровне модуля.
+- fallback и circuit breaker на уровне модуля;
+- после отдельного promotion: opt-in live activation для совместимого
+  подмножества JS с проверкой контракта, revision pinning и rollback.
+  Универсальный hot reload не является обещанием этой версии.
 
 ### v0.5.0 — production rollout
 
